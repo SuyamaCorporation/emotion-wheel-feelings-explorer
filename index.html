@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>感情の輪 フィーリングス エクスプローラー</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;700&display=swap');
+  body { font-family: 'Noto Sans JP', sans-serif; background:#0f172a; }
+  canvas { cursor: pointer; }
+  .tab-btn.active { background: #3b82f6; color: white; }
+</style>
+</head>
+<body class="text-white min-h-screen">
+<div class="max-w-2xl mx-auto px-4 py-6">
+  <div class="text-center mb-5">
+    <h1 class="text-2xl font-bold text-blue-300">🎨 感情の輪 エクスプローラー</h1>
+    <p class="text-gray-400 text-xs mt-1">プルチックの感情の輪でフィーリングを探索</p>
+  </div>
+
+  <!-- Tabs -->
+  <div class="flex gap-2 mb-5 bg-gray-800 rounded-xl p-1">
+    <button class="tab-btn flex-1 py-2 rounded-lg text-sm font-medium text-gray-400 transition-colors active" data-tab="wheel" aria-label="感情の輪タブ">感情の輪</button>
+    <button class="tab-btn flex-1 py-2 rounded-lg text-sm font-medium text-gray-400 transition-colors" data-tab="diary" aria-label="感情日記タブ">感情日記</button>
+    <button class="tab-btn flex-1 py-2 rounded-lg text-sm font-medium text-gray-400 transition-colors" data-tab="chart" aria-label="週次グラフタブ">週次グラフ</button>
+  </div>
+
+  <!-- Tab: Wheel -->
+  <div id="tab-wheel">
+    <div class="flex justify-center mb-4">
+      <canvas id="wheel-canvas" width="380" height="380" aria-label="感情の輪インタラクティブグラフ"></canvas>
+    </div>
+
+    <!-- Selected emotion info -->
+    <div id="emotion-info" class="bg-gray-800 rounded-xl p-4 mb-4 hidden">
+      <div class="flex items-center gap-3 mb-3">
+        <div id="emotion-color-dot" class="w-5 h-5 rounded-full"></div>
+        <h3 id="emotion-name" class="text-lg font-bold"></h3>
+        <span id="emotion-layer" class="text-xs bg-gray-700 text-gray-300 px-2 py-1 rounded-full"></span>
+      </div>
+      <p id="emotion-desc" class="text-gray-300 text-sm mb-3"></p>
+      <div id="pairing-section" class="hidden">
+        <p class="text-xs text-gray-500 mb-2">複合感情（反対側との組み合わせ）</p>
+        <div id="pairing-list" class="flex flex-wrap gap-2"></div>
+      </div>
+      <button id="btn-add-diary" class="mt-3 w-full bg-blue-600 hover:bg-blue-500 text-white text-sm py-2 rounded-lg transition-colors" aria-label="この感情を日記に追加">
+        📝 日記に記録
+      </button>
+    </div>
+
+    <!-- Breadcrumb -->
+    <div id="breadcrumb" class="flex items-center gap-2 text-sm text-gray-400 mb-3">
+      <button id="btn-reset-wheel" class="hover:text-blue-300 transition-colors" aria-label="全感情表示に戻る">全感情</button>
+    </div>
+  </div>
+
+  <!-- Tab: Diary -->
+  <div id="tab-diary" class="hidden">
+    <div class="bg-gray-800 rounded-xl p-4 mb-4">
+      <h3 class="font-bold mb-3 text-blue-200">感情を記録</h3>
+      <div class="mb-3">
+        <label class="text-gray-400 text-xs mb-1 block">感情を選択</label>
+        <select id="diary-emotion-select" class="w-full bg-gray-700 text-white rounded-lg px-3 py-2 text-sm" aria-label="感情を選択">
+          <option value="">感情を選んでください</option>
+        </select>
+      </div>
+      <div class="mb-3">
+        <label class="text-gray-400 text-xs mb-1 block">メモ（任意）</label>
+        <textarea id="diary-memo" rows="3" placeholder="何があったか、どんな状況だったか..." class="w-full bg-gray-700 text-white rounded-lg px-3 py-2 text-sm resize-none" aria-label="感情についてのメモ"></textarea>
+      </div>
+      <button id="btn-diary-save" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-medium py-2 rounded-lg text-sm transition-colors" aria-label="日記を保存">保存</button>
+    </div>
+    <div id="diary-list" class="space-y-3"></div>
+    <div id="diary-empty" class="text-center text-gray-500 py-8">まだ記録がありません</div>
+  </div>
+
+  <!-- Tab: Chart -->
+  <div id="tab-chart" class="hidden">
+    <div class="bg-gray-800 rounded-xl p-4 mb-4">
+      <h3 class="font-bold mb-4 text-purple-200">週次感情パターン</h3>
+      <canvas id="pattern-chart" width="350" height="220" aria-label="週次感情パターングラフ"></canvas>
+    </div>
+    <div id="chart-legend" class="grid grid-cols-2 gap-2"></div>
+  </div>
+</div>
+
+<script>
+// Plutchik emotion data
+const emotions = {
+  joy:       { ja:'喜び', color:'#FFD700', opposite:'sadness' },
+  trust:     { ja:'信頼', color:'#4CAF50', opposite:'disgust' },
+  fear:      { ja:'恐怖', color:'#9C27B0', opposite:'anger' },
+  surprise:  { ja:'驚き', color:'#00BCD4', opposite:'anticipation' },
+  sadness:   { ja:'悲しみ', color:'#2196F3', opposite:'joy' },
+  disgust:   { ja:'嫌悪', color:'#8BC34A', opposite:'trust' },
+  anger:     { ja:'怒り', color:'#F44336', opposite:'fear' },
+  anticipation:{ ja:'期待', color:'#FF9800', opposite:'surprise' },
+};
+
+const layers = {
+  joy:      ['ecstasy|恍惚','joy|喜び','serenity|平静'],
+  trust:    ['admiration|崇拝','trust|信頼','acceptance|受容'],
+  fear:     ['terror|恐怖','fear|恐れ','apprehension|不安'],
+  surprise: ['amazement|驚嘆','surprise|驚き','distraction|気散り'],
+  sadness:  ['grief|悲嘆','sadness|悲しみ','pensiveness|物悲しさ'],
+  disgust:  ['loathing|嫌悪感','disgust|嫌悪','boredom|退屈'],
+  anger:    ['rage|激怒','anger|怒り','annoyance|苛立ち'],
+  anticipation:['vigilance|警戒','anticipation|期待','interest|興味'],
+};
+
+const pairings = [
+  { a:'joy', b:'trust', result:'愛情' },
+  { a:'trust', b:'fear', result:'服従' },
+  { a:'fear', b:'surprise', result:'畏敬' },
+  { a:'surprise', b:'sadness', result:'失望' },
+  { a:'sadness', b:'disgust', result:'後悔' },
+  { a:'disgust', b:'anger', result:'軽蔑' },
+  { a:'anger', b:'anticipation', result:'攻撃' },
+  { a:'anticipation', b:'joy', result:'楽観' },
+];
+
+const emotionKeys = Object.keys(emotions);
+let selectedEmotion = null;
+let selectedLayer = null;
+let diary = JSON.parse(localStorage.getItem('emotion_diary') || '[]');
+
+// Build diary select
+const diarySelect = document.getElementById('diary-emotion-select');
+emotionKeys.forEach(key => {
+  const group = document.createElement('optgroup');
+  group.label = emotions[key].ja;
+  layers[key].forEach(l => {
+    const [,ja] = l.split('|');
+    const opt = document.createElement('option');
+    opt.value = `${key}|${l}`;
+    opt.textContent = `${ja}（${emotions[key].ja}系）`;
+    group.appendChild(opt);
+  });
+  diarySelect.appendChild(group);
+});
+
+// === WHEEL DRAWING ===
+const canvas = document.getElementById('wheel-canvas');
+const ctx = canvas.getContext('2d');
+const cx = canvas.width / 2;
+const cy = canvas.height / 2;
+const radii = [50, 100, 145, 185];
+
+function hexToRgba(hex, alpha) {
+  const r = parseInt(hex.slice(1,3),16), g = parseInt(hex.slice(3,5),16), b = parseInt(hex.slice(5,7),16);
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
+function drawWheel() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const slice = (Math.PI * 2) / 8;
+
+  emotionKeys.forEach((key, i) => {
+    const startAngle = i * slice - Math.PI / 2 - slice / 2;
+    const endAngle = startAngle + slice;
+    const color = emotions[key].color;
+
+    // 3 layers
+    for (let l = 0; l < 3; l++) {
+      const inner = radii[l], outer = radii[l + 1];
+      const alpha = [1, 0.75, 0.5][l];
+      const isSelected = selectedEmotion === key && (selectedLayer === null || selectedLayer === l);
+
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.arc(cx, cy, outer, startAngle, endAngle);
+      ctx.arc(cx, cy, inner, endAngle, startAngle, true);
+      ctx.closePath();
+
+      ctx.fillStyle = hexToRgba(color, alpha);
+      ctx.fill();
+
+      if (isSelected) {
+        ctx.strokeStyle = '#fff';
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+
+      // Label in outermost ring (l=0 = inner most of 3)
+      const midAngle = startAngle + slice / 2;
+      const midR = (inner + outer) / 2;
+      const tx = cx + Math.cos(midAngle) * midR;
+      const ty = cy + Math.sin(midAngle) * midR;
+
+      ctx.save();
+      ctx.translate(tx, ty);
+      ctx.rotate(midAngle + Math.PI / 2);
+      ctx.fillStyle = l === 0 ? '#fff' : 'rgba(255,255,255,0.8)';
+      ctx.font = `${[11,10,9][l]}px 'Noto Sans JP', sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const label = layers[key][l].split('|')[1];
+      ctx.fillText(label, 0, 0);
+      ctx.restore();
+    }
+  });
+
+  // Center circle
+  ctx.beginPath();
+  ctx.arc(cx, cy, 45, 0, Math.PI * 2);
+  ctx.fillStyle = '#1e293b';
+  ctx.fill();
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = '#94a3b8';
+  ctx.font = '11px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('感情の輪', cx, cy);
+}
+
+function getHitEmotion(x, y) {
+  const dx = x - cx, dy = y - cy;
+  const dist = Math.sqrt(dx*dx + dy*dy);
+  if (dist < 50 || dist > 185) return null;
+  let angle = Math.atan2(dy, dx) + Math.PI / 2;
+  if (angle < 0) angle += Math.PI * 2;
+  const slice = Math.PI * 2 / 8;
+  const idx = Math.floor(angle / slice);
+  const key = emotionKeys[idx % 8];
+  let layer = 0;
+  if (dist < 100) layer = 2;
+  else if (dist < 145) layer = 1;
+  else layer = 0;
+  return { key, layer };
+}
+
+canvas.addEventListener('click', e => {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const x = (e.clientX - rect.left) * scaleX;
+  const y = (e.clientY - rect.top) * scaleY;
+  const hit = getHitEmotion(x, y);
+  if (!hit) return;
+
+  selectedEmotion = hit.key;
+  selectedLayer = hit.layer;
+  drawWheel();
+  showEmotionInfo(hit.key, hit.layer);
+});
+
+function showEmotionInfo(key, layer) {
+  const info = document.getElementById('emotion-info');
+  info.classList.remove('hidden');
+  const layerName = layers[key][layer].split('|')[1];
+  const base = emotions[key];
+
+  document.getElementById('emotion-color-dot').style.background = base.color;
+  document.getElementById('emotion-name').textContent = layerName;
+  document.getElementById('emotion-layer').textContent = ['強', '中', '弱'][layer] + '強度';
+
+  const descs = {
+    0: '非常に強烈で圧倒的な感情体験です。',
+    1: 'はっきりと認識できる感情の状態です。',
+    2: '穏やかで微妙な感情の波です。',
+  };
+  document.getElementById('emotion-desc').textContent = `${base.ja}系の感情。${descs[layer]}`;
+
+  const pairingSection = document.getElementById('pairing-section');
+  const pairingList = document.getElementById('pairing-list');
+  const related = pairings.filter(p => p.a === key || p.b === key);
+  if (related.length > 0) {
+    pairingSection.classList.remove('hidden');
+    pairingList.innerHTML = related.map(p => `
+      <span class="text-xs bg-gray-700 text-gray-300 px-2 py-1 rounded-full">
+        ${emotions[p.a].ja} + ${emotions[p.b].ja} = <strong class="text-white">${p.result}</strong>
+      </span>
+    `).join('');
+  } else {
+    pairingSection.classList.add('hidden');
+  }
+
+  document.getElementById('btn-add-diary').onclick = () => {
+    switchTab('diary');
+    diarySelect.value = `${key}|${layers[key][layer]}`;
+  };
+}
+
+document.getElementById('btn-reset-wheel').addEventListener('click', () => {
+  selectedEmotion = null;
+  selectedLayer = null;
+  drawWheel();
+  document.getElementById('emotion-info').classList.add('hidden');
+});
+
+// === DIARY ===
+function renderDiary() {
+  const list = document.getElementById('diary-list');
+  const empty = document.getElementById('diary-empty');
+  list.innerHTML = '';
+  if (diary.length === 0) { empty.classList.remove('hidden'); return; }
+  empty.classList.add('hidden');
+  diary.slice(0, 30).forEach(entry => {
+    const d = new Date(entry.date);
+    const [ekey, layerStr] = entry.emotion.split('|');
+    const layerJa = layerStr.split('|').pop() || layerStr;
+    const color = emotions[ekey]?.color || '#888';
+    const div = document.createElement('div');
+    div.className = 'bg-gray-800 rounded-xl p-3';
+    div.innerHTML = `
+      <div class="flex items-center gap-2 mb-1">
+        <div class="w-3 h-3 rounded-full" style="background:${color}"></div>
+        <span class="font-medium text-sm">${layerJa}</span>
+        <span class="text-xs text-gray-500 ml-auto">${d.toLocaleDateString('ja-JP')} ${d.toLocaleTimeString('ja-JP',{hour:'2-digit',minute:'2-digit'})}</span>
+      </div>
+      ${entry.memo ? `<p class="text-gray-400 text-sm">${entry.memo}</p>` : ''}
+    `;
+    list.appendChild(div);
+  });
+}
+
+document.getElementById('btn-diary-save').addEventListener('click', () => {
+  const val = diarySelect.value;
+  if (!val) return;
+  const memo = document.getElementById('diary-memo').value.trim();
+  diary.unshift({ date: new Date().toISOString(), emotion: val, memo });
+  if (diary.length > 200) diary.pop();
+  localStorage.setItem('emotion_diary', JSON.stringify(diary));
+  document.getElementById('diary-memo').value = '';
+  diarySelect.value = '';
+  renderDiary();
+});
+
+// === WEEKLY CHART ===
+function drawWeeklyChart() {
+  const canvas = document.getElementById('pattern-chart');
+  const ctx = canvas.getContext('2d');
+  const w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const now = Date.now();
+  const weekAgo = now - 7 * 24 * 3600 * 1000;
+  const recent = diary.filter(e => new Date(e.date).getTime() > weekAgo);
+
+  const counts = {};
+  emotionKeys.forEach(k => counts[k] = 0);
+  recent.forEach(e => {
+    const key = e.emotion.split('|')[0];
+    if (counts[key] !== undefined) counts[key]++;
+  });
+
+  const total = Object.values(counts).reduce((a,b) => a+b, 0);
+  if (total === 0) {
+    ctx.fillStyle = '#64748b';
+    ctx.font = '14px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('この1週間の記録がありません', w/2, h/2);
+    return;
+  }
+
+  const maxCount = Math.max(...Object.values(counts));
+  const barW = (w - 60) / 8;
+  const maxH = h - 60;
+
+  emotionKeys.forEach((key, i) => {
+    const x = 30 + i * barW;
+    const barH = (counts[key] / (maxCount || 1)) * maxH;
+    const y = h - 30 - barH;
+
+    ctx.fillStyle = emotions[key].color;
+    ctx.beginPath();
+    ctx.roundRect(x + 4, y, barW - 8, barH, 3);
+    ctx.fill();
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '9px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(emotions[key].ja, x + barW/2, h - 8);
+
+    if (counts[key] > 0) {
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.fillText(counts[key], x + barW/2, y - 4);
+    }
+  });
+}
+
+// === TABS ===
+function switchTab(name) {
+  ['wheel','diary','chart'].forEach(t => {
+    document.getElementById(`tab-${t}`).classList.add('hidden');
+    document.querySelector(`[data-tab="${t}"]`).classList.remove('active');
+  });
+  document.getElementById(`tab-${name}`).classList.remove('hidden');
+  document.querySelector(`[data-tab="${name}"]`).classList.add('active');
+  if (name === 'diary') renderDiary();
+  if (name === 'chart') drawWeeklyChart();
+}
+
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+});
+
+// Init
+drawWheel();
+renderDiary();
+</script>
+</body>
+</html>
